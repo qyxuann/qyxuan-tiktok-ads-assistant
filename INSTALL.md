@@ -1,40 +1,52 @@
-# TikTok 广告助手安装与版本管理
+# TikTok 广告助手安装与更新
 
-首次使用时，可将本文件或所在仓库链接交给 Agent，并说明要安装的组件。支持单独安装 `qyxuan-tiktok-ads-assistant`、单独连接 TikTok for Business MCP，或同时完成两项。
+默认来源是 [qyxuann/qyxuan-tiktok-ads-assistant 的 main 分支](https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/tree/main)。本地和远端都以 Skill 根目录的 [manifest.json](manifest.json) 为准。只看 `version` 判断新旧，使用完整提交 SHA 锁定具体文件。
 
-## 确认范围
+## 选择操作
 
-先检查当前 Agent 支持的安装方式、已登记的 Skill 和已有连接。区分未安装、已安装但未启用、登录失效和暂时无法验证。已有可用组件直接复用。遇到授权过期时，引导用户重新登录。
+用户只问方法、查看草稿或检查更新时，保留现有安装。用户明确要求安装、升级或回滚时，优先在本次授权范围内自动完成。分别核对 Skill 和 TT4B MCP，复用已启用的组件。涉及用户登录或授权时，引导用户在官方页面操作。
 
-用户只要求检查时，报告发现和拟采取的动作。获得本次安装或升级许可后，优先自动完成指定操作。用户已明确说“帮我安装”或“升级到最新版”时直接执行相应步骤。只有宿主缺少相应能力或权限时，才给出该客户端需要用户完成的步骤。
+- **首次安装**：从可信仓库解析 main 的完整 SHA，获取该提交的安装说明和脚本。只安装根目录的 `SKILL.md`、`INSTALL.md`、`manifest.json`、`references/` 和 `scripts/`。同名目录已有内容时先核实来源，按升级流程处理。
+- **日常检查**：在用户当地自然日首次实际使用本 Skill 时执行一次 `check --daily`。检查失败时照常执行原任务。用户主动说“检查更新”时直接运行 `check`，忽略日缓存和跳过标记。仅讨论说明、审阅或模拟时无需联网检查版本。
+- **有新版本**：显示本地版本、远端版本、变更级别和远端 `changelog`。提供“立即升级、稍后提醒、跳过此版本”。稍后提醒沿用当天缓存，下一自然日再查。跳过仅对该版本的日常提醒生效。用户直接要求升级时，检查后可继续执行。
+- **升级**：按刚确认的 SHA 安装。如果 main 在此期间移动，重新比较并核对用户确认的版本和更新说明。相同版本即使提交变化也跳过，远端较低时保留本地。遇到迁移需求，先说明数据兼容性，等待对应迁移方案。
+- **回滚**：用户要求回滚时使用本地已校验的上一版备份，无需联网。回滚只恢复程序文件和对应的安装版本。
 
-## 首次从仓库安装
+## 支持本地脚本的 Agent
 
-用户给出仓库链接并要求安装时，使用当前 Agent 已获授权的 GitHub 连接或 Git 客户端。先确认仓库可读，优先使用正式版。如果已核实仓库尚无正式版，或用户明确指定源码安装，执行以下步骤。访问被拒、网络故障或正式版附件校验失败时，报告具体原因。
+使用 Python 3.9+ 标准库和 Git。私有仓库沿用已配置的 GitHub 读取权限。将以下示例中的路径和参数替换成实际值，在安装目录之外执行。Windows 可用 `py -3` 启动。首次安装从临时检出的可信提交运行脚本，后续使用已安装版本的脚本。
 
-1. 解析指定版本或默认分支的完整提交 SHA，固定到该提交读取文件。核对仓库、提交和根目录的 `SKILL.md`。私有仓库需要当前 Agent 有读取权限。
-2. 在临时目录准备名为 `qyxuan-tiktok-ads-assistant` 的文件夹。复制同一提交的 `SKILL.md`、`INSTALL.md` 和 `references/`，校验名称和本地链接，排除 Git 元数据。已有同名安装时先核对来源和版本，避免重复安装或覆盖其他来源。
-3. 继续执行下方“安装、升级与回滚”的第 3 至 5 步。源码版本以完整提交 SHA 标识，记录来源和时间。若安装来源为仓库快照，明确告知用户当前提交。后续升级到正式版时保留原快照以便回滚。
+- `TARGET` 是宿主识别的完整 Skill 目录，末级目录名为 `qyxuan-tiktok-ads-assistant`。开发仓库和安装目录分开。
+- `STATE` 是该安装实例独享的[私有记录目录](references/storage.md)，每次沿用同一路径。
+- `SHA` 是本次确认的完整提交号，`VERSION` 是提示的具体版本。仅在用户已授权对应操作时使用 `--approved`。
 
-## 从 GitHub Releases 选择版本
+```text
+python3 scripts/update.py install --target TARGET --state STATE --sha SHA --approved
+python3 scripts/update.py check --target TARGET --state STATE --daily
+python3 scripts/update.py check --target TARGET --state STATE
+python3 scripts/update.py skip --target TARGET --state STATE --version VERSION
+python3 scripts/update.py upgrade --target TARGET --state STATE --sha SHA --approved
+python3 scripts/update.py rollback --target TARGET --state STATE --approved
+```
 
-1. 默认发布源为 [qyxuann/qyxuan-tiktok-ads-assistant](https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/releases)。首次安装可使用用户指定的仓库或 Release 链接，升级沿用已有安装来源。
-2. 默认读取 `GET /repos/{owner}/{repo}/releases/latest`。用户指定版本时按标签查询。记录本次选择的发布标签、说明和附件信息，后续下载使用该次发布的固定附件。
-3. 正式版标签约定为 `v主版本.次版本.修订号`，附件名为 `qyxuan-tiktok-ads-assistant-vX.Y.Z.zip`。按三个数字比较版本。仅检查更新时，列出本地版本、可用版本、主要变更及发布链接。同版本跳过重复安装，低版本仅在用户要求回滚时选择。
-4. 遇到仓库无访问权限、没有正式版、缺少附件或离线时，明确报告本次无法取得的内容，保留当前版本。私有仓库使用宿主已授权的 GitHub 连接。
+脚本输出 JSON。按返回状态处理：
 
-## 安装、升级与回滚
+| 状态 | 处理 |
+|---|---|
+| current / local_newer | 版本相同或本地更高，保留本地 |
+| already_checked / skipped | 本次无需提醒 |
+| update_available | 显示版本与更新说明，旧版缺少清单时注明“本地版本未知” |
+| source_changed | 本次检查后的远端提交已变，重新检查 |
+| migration_required | 数据结构版本不兼容，保留当前安装 |
+| installed / upgraded / rolled_back | 文件校验通过，继续核验宿主加载 |
+| error | 说明未完成的步骤及原因，联网失败时保留本地能力 |
 
-1. 在临时位置下载所选 ZIP。使用发布附件的 SHA-256 摘要或发布方提供的校验值核验完整性。校验失败或无法核验时暂停自动替换，说明原因。
-2. 在临时目录安全解包，拒绝越界路径和指向外部的链接。核对包内 `SKILL.md` 的名称、相对引用和所选版本。升级前备份当前 Skill 及其来源和版本记录。保持[用户数据](references/storage.md)独立于程序目录。
-3. 优先调用宿主的原生安装或导入能力。支持本地文件安装时，按该 Agent 的发现规则部署完整 Skill 文件夹。仅允许手动导入时，提供已核验的附件和导入步骤。
-4. 刷新技能清单，按[自检说明](references/initialization.md)核对实际加载来源。若宿主需要重启或新会话才能加载，报告“已部署，待加载验证”，保留备份。确认新版本加载失败时，恢复原版本并复核。MCP 登录失败单独处理。
-5. 加载通过后记录仓库、验收时间和版本标识（正式版标签及附件摘要，或源码提交 SHA）。用户要求回滚时优先使用对应备份，也可从原仓库下载指定旧版本，完成相同校验和复查。
+## 仅支持宿主工具的 Agent
 
-## 连接 TikTok for Business MCP
+使用当前 Agent 已授权的 GitHub 工具解析 main 的 SHA，通过该 SHA 读取清单和文件。按语义版本规则逐段比较主、次、修订号，预发布低于同号正式版，构建元数据不影响排序。按上方流程复用缓存、提醒和征得同意。升级前核对本地来源和数据结构版本，备份程序及原版本记录。使用宿主原生导入能力部署同一提交的完整文件集。缺少写权限时给出用户需手动完成的步骤。只有会话存储时，在本会话中复用检查结果，说明跨会话限制。
 
-获得该组件的安装许可后，优先通过当前 Agent 的官方连接器自动配置。若宿主支持远程 MCP，可按[官方接入说明](https://ads.tiktok.com/resources/help/article/about-tiktok-for-business-mcp-server?lang=zh)使用渐进式端点 `https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer`。需要用户登录或确认授权时，由用户在官方页面完成，随后继续只读验收。
+## 加载验收和 MCP
 
-## 验收
+刷新宿主技能清单，按[自检说明](references/initialization.md)核实加载来源和实际版本。需要新会话时报告“已部署，待加载验证”。确认升级导致 Skill 加载失败时，按本次升级的恢复流程还原备份并再次验证。TT4B 登录失败单独处理。
 
-按本次范围报告已部署版本、Skill 加载状态、MCP 只读验证和保存结果。安装及升级过程不修改广告。
+用户允许配置 MCP 后，优先使用当前 Agent 的官方连接器。支持远程 MCP 的宿主可按[官方接入说明](https://ads.tiktok.com/resources/help/article/about-tiktok-for-business-mcp-server?lang=zh)使用渐进式端点 `https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer`。按请求报告部署版本、加载状态、只读验证及记录保存情况。

@@ -13,7 +13,11 @@
 ```text
 qyxuan-tiktok-ads-assistant/
 ├── manifest.json
-├── installations/<agent-profile>/<installation-id>/release.json
+├── installations/<agent-profile>/<installation-id>/
+│   ├── release.json
+│   ├── updates.json
+│   ├── update.lock
+│   └── backups/<backup-id>/
 ├── connections/<agent-profile>/<connection-key>/initialization.json
 ├── advertisers/<advertiser-id>/
 │   ├── runs/<run-id>.json
@@ -25,12 +29,18 @@ qyxuan-tiktok-ads-assistant/
         └── checks/<check-id>.json
 ```
 
+## 版本记录的边界
+
+安装脚本的 STATE 指向 `installations/<agent-profile>/<installation-id>/`，同一安装路径使用固定、可重复找到的实例标识。用户私有根目录下的 manifest.json 使用 `name` 和整数 `data_schema_version`（初始为 1），只描述用户数据结构。程序目录的 [manifest.json](../manifest.json) 记录程序版本和兼容的数据结构版本。升级和回滚仅操作该安装实例及其程序目录。已有用户数据结构与目标版本不兼容时，先确定迁移方案。
+
 ## 选择记录位置
 
 | 数据 | 归属与更新方式 |
 |---|---|
 | 初始化 | 首次持久化时写入 manifest.json，记录 Skill 名称和存储结构版本。按 Agent 配置及连接写入 initialization.json，更新本次验证范围并保留其他范围的记录。 |
-| Skill 版本 | 按 Agent 配置和安装位置区分安装实例。release.json 记录通过加载验收的 GitHub 仓库、验收时间和版本标识（正式版标签及附件摘要，或源码提交 SHA）。升级前保留原记录和程序备份。程序版本与数据结构版本独立。 |
+| Skill 版本 | 按 Agent 配置和安装路径区分实例。release.json 记录部署版本、来源、完整 commit_sha、内容摘要、部署时间及备份指针。宿主加载验收见独立自检结果。 |
+| 更新检查 | updates.json 记录当地检查日期、本地版本、可用版本、提交号和用户跳过的版本。update.lock 用于串行化本实例的操作。 |
+| 程序备份 | backups 下按备份 ID 保存原 Skill 文件与原 release.json。回滚前核对内容摘要。 |
 | 账户级任务 | 以广告账户为查询或操作对象时，使用根目录下的 advertisers 分支。即使已知关联店铺，账户级记录仍归账户。 |
 | 店铺和账户联合任务 | 同时以店铺和广告账户为范围时，使用 shops 下对应的 advertisers 分支。每份记录只存一处。 |
 | PID 标签 | 按店铺和 PID 维护 products/pid-tags.json，记录标签、来源和更新时间。 |

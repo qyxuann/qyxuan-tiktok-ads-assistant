@@ -1,0 +1,14 @@
+{
+  "name": "qyxuan-tiktok-ads-assistant",
+  "version": "0.1.0",
+  "author": "qyxuan",
+  "repository": "qyxuann/qyxuan-tiktok-ads-assistant",
+  "branch": "main",
+  "data_schema_version": 1,
+  "updated_at": "2026-12-14",
+  "changelog": [
+    "检查 TikTok for Business MCP 连接和 Skill 加载情况",
+    "按 Agent、连接和验证范围保存初始化记录",
+    "按 manifest 版本检查更新，支持授权后升级和本地回滚"
+  ]
+}
