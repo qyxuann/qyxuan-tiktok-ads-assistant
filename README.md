@@ -2,9 +2,9 @@
 
 把下面这句话发给支持 Skill 安装、能读取本仓库的 Agent。
 
-> 请按 https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/blob/main/INSTALL.md 安装 TikTok 广告助手，配置或复用 TikTok for Business MCP，完成只读自检并告诉我结果。
+> 请按 https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/blob/main/INSTALL.md 安装 TikTok 广告助手，优先复用已有的 TikTok for Business 广告连接。确认缺少连接时允许自动配置 TT4B MCP。请验证助手加载，实际只读查询授权广告账户，告诉我接入方式、去重账户数和自检结果。
 
-首次连接 TikTok 时，按官方页面提示完成登录授权。若当前 Agent 需要重新加载技能，请在新会话中说“检查 TikTok 广告助手和 TT4B MCP 是否可用”。
+需要登录时按官方页面提示完成授权。若客户端需要重载，请在新会话中说“复验 TikTok 广告助手加载和授权广告账户读取，保留原有连接”。
 
 ## 更新
 
@@ -12,4 +12,4 @@
 
 维护者在功能验证后更新 main 上 [manifest.json](manifest.json) 的 `version`、`updated_at` 和 `changelog`。同版本的提交不触发升级提醒。新安装会取得当时的 main 快照，建议在独立分支开发，合并时同步更新版本号。
 
-[安装与升级](INSTALL.md) · [自检标准](references/initialization.md) · [数据存储](references/storage.md)
+[安装与升级](INSTALL.md) · [自检标准](references/initialization.md) · [广告能力发现](references/capability-discovery.md) · [数据存储](references/storage.md)

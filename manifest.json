@@ -1,14 +1,15 @@
 {
   "name": "qyxuan-tiktok-ads-assistant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "qyxuan",
   "repository": "qyxuann/qyxuan-tiktok-ads-assistant",
   "branch": "main",
   "data_schema_version": 1,
   "updated_at": "2026-12-14",
   "changelog": [
-    "检查 TikTok for Business MCP 连接和 Skill 加载情况",
-    "按 Agent、连接和验证范围保存初始化记录",
-    "按 manifest 版本检查更新，支持授权后升级和本地回滚"
+    "配置 TT4B MCP 时识别当前 Agent 的运行环境，按需查阅对应版本的官方文档",
+    "复用已有连接，获得用户许可后优先自动配置，完成授权后执行只读验收",
+    "区分文件部署、会话加载、广告账户读取和 MCP 来源，补充已授权但找不到工具时的复验流程",
+    "按广告能力发现已有连接器、内置工具等入口，按 Agent、连接和业务范围保存并复用验证结果"
   ]
 }
