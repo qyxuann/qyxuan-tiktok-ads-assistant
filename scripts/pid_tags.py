@@ -54,15 +54,83 @@ def load(state, sid, path):
     return doc
 
 
-def lookup(products, data):
-    require(set(data) <= {"store_id", "pids", "tag", "name_zh"}, "查询字段无效")
-    pids = strings(data["pids"], identifier) if "pids" in data else list(products)
+def lookup_stores(state, data):
+    """Only a read can enumerate this connection's local shop directories."""
+    scopes = {"store_id", "store_ids", "all_stores"}
+    require(set(data) <= scopes | {"pids", "tag", "name_zh", "view"}, "查询字段无效")
+    require(len(scopes.intersection(data)) == 1, "请明确单店、多店或全部本地店铺")
+    if "store_id" in data:
+        return [identifier(data["store_id"])]
+    if "store_ids" in data:
+        ids = strings(data["store_ids"], identifier)
+        require(ids, "店铺列表不能为空")
+        return ids
+    require(data["all_stores"] is True, "不限店铺时请指定 all_stores=true")
+    folder = state / "shops"
+    require(not folder.is_symlink(), "商品资料路径不能是符号链接")
+    if not folder.exists():
+        return []
+    return sorted(p.name for p in folder.iterdir()
+                  if p.name.isascii() and p.name.isdigit() and len(p.name) <= 40)
+
+
+def lookup(state, data):
+    """Filter each product before grouping, so a tag never spreads to namesakes."""
+    storage(state)
+    view = data.get("view", "items")
+    require(view in ("items", "names", "pids"), "查询视图无效")
+    pids = strings(data["pids"], identifier) if "pids" in data else None
     tag = label(data["tag"]) if "tag" in data else None
     name = label(data["name_zh"]) if "name_zh" in data else None
-    rows = [dict(pid=pid, **products[pid]) for pid in pids if pid in products
-            and (not tag or tag in products[pid]["tags"])
-            and (not name or name == products[pid]["name_zh"])]
-    return dict(items=rows, missing_pids=[pid for pid in pids if pid not in products])
+    read, missing, failed = [], [], []
+    rows, groups, seen = [], {}, set()
+    matched = unnamed = 0
+    for sid in lookup_stores(state, data):
+        try:
+            _, path = location(state, sid)
+            if not path.exists():
+                if "all_stores" not in data:
+                    missing.append(sid)
+                continue
+            products = load(state, sid, path)["products"]
+        except (OSError, ValueError) as exc:
+            if "store_id" in data:
+                raise
+            failed.append(dict(store_id=sid, reason=type(exc).__name__))
+            continue
+        read.append(sid)
+        candidates = products if pids is None else pids
+        for pid in candidates:
+            row = products.get(pid)
+            if row is None:
+                continue
+            if pids is not None:
+                seen.add(pid)
+            title = row["name_zh"]
+            if (tag and tag not in row["tags"]) or (name and title != name):
+                continue
+            matched += 1
+            unnamed += title is None
+            if view == "items":
+                rows.append(dict(store_id=sid, pid=pid, **row))
+                continue
+            stores = groups.setdefault(title, {})
+            bucket = stores.setdefault(sid, dict(store_id=sid, pid_count=0))
+            bucket["pid_count"] += 1
+            if view == "pids":
+                bucket.setdefault("pids", []).append(pid)
+    for title, stores in groups.items():
+        rows.append(dict(name_zh=title, stores=list(stores.values()),
+                         pid_count=sum(s["pid_count"] for s in stores.values())))
+    coverage = "complete" if read else "empty"
+    if failed or (missing and read):
+        coverage = "partial"
+    result = dict(coverage=coverage, read_store_ids=read, missing_store_ids=missing, failed_stores=failed,
+                  matched_products=matched, unnamed_products=unnamed, items=rows,
+                  missing_pids=[pid for pid in pids or [] if pid not in seen])
+    if "store_id" in data:
+        result["store_id"] = data["store_id"]
+    return result
 
 
 def merge(row, item, source):
@@ -141,10 +209,10 @@ def persist(state, doc, changes):
 
 def run(action, data, state):
     require(isinstance(data, dict), "需要单个 JSON 对象")
-    sid = identifier(data.get("store_id"))
-    _, path = location(state, sid)
     if action == "lookup":
-        return dict(store_id=sid, **lookup(load(state, sid, path)["products"], data))
+        return lookup(state, data)
+    sid = identifier(data.get("store_id"))
+    location(state, sid)
     keys = {"store_id", "items", "source"}
     require(action in ("preview", "save") and (set(data) == keys or
             (action == "save" and set(data) == keys | {"revision"})), "请提供店铺、来源和商品列表")

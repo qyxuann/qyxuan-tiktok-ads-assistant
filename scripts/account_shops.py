@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 sys.dont_write_bytecode = True
 from capabilities import require, storage
@@ -270,6 +271,86 @@ def remember_names(state, data):
         return {"storage": "saved"}
 
 
+def alias_key(text):
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def aliases(doc):
+    """Only user-selected shop labels are addressable. Free text summaries are never selectors."""
+    entries = doc.get("store_aliases", {})
+    require(isinstance(entries, dict), "店铺别名记录无效")
+    for sid, item in entries.items():
+        require(sid in doc["primary_by_store"] and isinstance(item, dict)
+                and set(item) == {"alias", "source", "updated_at"}
+                and item["source"] in ("accept", "custom"), "店铺别名来源或店铺无效")
+        label(item["alias"])
+        require(isinstance(item["updated_at"], str)
+                and datetime.fromisoformat(item["updated_at"]).tzinfo is not None, "别名更新时间无效")
+    return entries
+
+
+def alias_revision(doc):
+    # A fresh timestamp alone does not change a choice the user has already seen.
+    scope = {sid: {k: v for k, v in row.items() if k != "verified_at"}
+             for sid, row in doc["primary_by_store"].items()}
+    data = [doc["agent_profile"], doc["connection_key"], scope, aliases(doc)]
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def set_aliases(state, data):
+    """Apply only approved changes to a GMV Max shop, never to an advertiser or the platform."""
+    require(set(data) == {"revision", "choices"} and isinstance(data["choices"], list)
+            and data["choices"], "需要展示时的版本及已确认的店铺选择")
+    storage(state)
+    if not state.is_dir():
+        return {"storage": "skipped", "reason": "no_evidence"}
+    with exclusive(state):
+        path, _, doc = history(state, "GMV_MAX")
+        if not doc["primary_by_store"]:
+            return {"storage": "skipped", "reason": "no_evidence"}
+        if data["revision"] != alias_revision(doc):
+            return {"storage": "skipped", "reason": "changed"}
+        previous = aliases(doc)
+        updated, seen = previous.copy(), set()
+        now = datetime.now(timezone.utc).isoformat()
+        for item in data["choices"]:
+            require(isinstance(item, dict), "店铺选择无效")
+            sid, choice = identifier(item.get("store_id")), item.get("choice")
+            require(sid not in seen and sid in doc["primary_by_store"], "店铺重复或未核实")
+            seen.add(sid)
+            if choice == "remove":
+                require(set(item) == {"store_id", "choice"}, "移除时仅指定目标店铺")
+                updated.pop(sid, None)
+                continue
+            require(choice in ("accept", "custom") and set(item) == {"store_id", "choice", "alias"},
+                    "只保存已采纳或自定义的别名")
+            require("stale_reason" not in doc["primary_by_store"][sid], "店铺关系需要重新核实")
+            alias = label(item["alias"])
+            if previous.get(sid, {}).get("alias") == alias:
+                continue
+            require(choice == "custom" or sid not in previous, "推荐别名不能覆盖已有别名")
+            updated[sid] = dict(alias=alias, source=choice, updated_at=now)
+
+        occupied = {}
+        for sid, row in doc["primary_by_store"].items():
+            for value in (sid, row.get("store_name"), row.get("store_code"), updated.get(sid, {}).get("alias")):
+                if value:
+                    occupied.setdefault(alias_key(value), set()).add(sid)
+        for sid in seen.intersection(updated):
+            require(occupied[alias_key(updated[sid]["alias"])] == {sid}, "别名与其他店铺标识重复，请更换")
+        if previous == updated:
+            return {"storage": "skipped", "reason": "unchanged"}
+        if updated:
+            doc["store_aliases"] = updated
+        else:
+            doc.pop("store_aliases", None)
+        write_json(path, doc)
+        require(read_json(path) == doc, "店铺别名回查不一致")
+        return {"storage": "saved", "alias_revision": alias_revision(doc),
+                "changes": {sid: updated.get(sid, {}).get("alias") for sid in sorted(seen)
+                            if previous.get(sid) != updated.get(sid)}}
+
+
 def resolve(state, data):
     """Select last verified primary accounts without using a visibility snapshot as a binding."""
     require(set(data) <= {"store", "targets", "region", "mode"}, "本地定位仅支持店铺、账户、市场和模式")
@@ -278,9 +359,23 @@ def resolve(state, data):
     store = label(data["store"]).casefold() if "store" in data else None
     region = label(data["region"]).upper() if "region" in data else None
     _, _, doc = history(state, "GMV_MAX")
-    rows = [dict(store_id=sid, **row) for sid, row in doc["primary_by_store"].items()
-            if matches_store(sid, row, store) and
-            (not region or region in row.get("targeting_region_codes", []))]
+    saved = aliases(doc)
+    query_key = alias_key(store) if store else None
+    matching_aliases = {sid for sid, info in saved.items() if alias_key(info["alias"]) == query_key}
+    rows = []
+    for sid, row in doc["primary_by_store"].items():
+        if region and region not in row.get("targeting_region_codes", []):
+            continue
+        alias = saved.get(sid, {}).get("alias")
+        if not matches_store(sid, row, store) and sid not in matching_aliases:
+            # A later refresh may introduce a real label colliding with a previously unique alias.
+            identities = (sid, row.get("store_name"), row.get("store_code"))
+            if not matching_aliases or not any(v and alias_key(v) == query_key for v in identities):
+                continue
+        item = dict(store_id=sid, **row)
+        if alias:
+            item["alias"] = alias
+        rows.append(item)
     by_account = {}
     for row in rows:
         by_account.setdefault(row["advertiser_id"], []).append(row)
@@ -307,6 +402,7 @@ def resolve(state, data):
     if not data:
         view = naming_view(doc)
         result["naming"] = {"revision": view["revision"], "summary": view["summary"]}
+        result["alias_revision"] = alias_revision(doc)
     return result
 
 
@@ -396,6 +492,13 @@ def save(state, variant, accounts, selected, results, data, response, *, snapsho
             if before != after:
                 doc.pop("naming_summary", None)
                 summary["review_names"] = after is not None
+            if summary["verified"] and not response["multiple_targets"]:
+                saved = aliases(doc)
+                summary["alias_revision"] = alias_revision(doc)
+                summary["alias_candidates"] = [
+                    pair["store_id"] for pair in response["pairs"]
+                    if pair["relation"] in ("confirmed", "assigned") and pair["store_id"] not in saved
+                ]
             if not snapshot and not (summary["verified"] or summary["stale_store_ids"]):
                 return {"storage": "skipped", "primary_cache": summary}
         if snapshot:
@@ -410,8 +513,10 @@ def save(state, variant, accounts, selected, results, data, response, *, snapsho
 
 def run(action, data, state=None):
     require(isinstance(data, dict), "需要单个 JSON 对象")
-    require((state is not None) == (action in ("record", "lookup", "resolve", "sync", "remember-names")),
-            "resolve、sync、record、lookup 和 remember-names 需要 --state")
+    local_actions = ("record", "lookup", "resolve", "sync", "remember-names", "set-aliases")
+    require((state is not None) == (action in local_actions), "本地映射和别名操作需要 --state")
+    if action == "set-aliases":
+        return set_aliases(state, data)
     if action == "remember-names":
         return remember_names(state, data)
     if action == "resolve":
@@ -472,7 +577,8 @@ def run(action, data, state=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("plan", "build", "record", "lookup", "resolve", "sync", "remember-names"))
+    parser.add_argument("action", choices=("plan", "build", "record", "lookup", "resolve", "sync",
+                                           "remember-names", "set-aliases"))
     parser.add_argument("--state", type=Path, help="Private connections/<agent-profile>/<connection-key>")
     args = parser.parse_args()
     try:
