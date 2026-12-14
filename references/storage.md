@@ -1,0 +1,42 @@
+# 运行数据存储约定
+
+## 定位与复用
+
+用户指定位置时按其要求和当前权限使用。否则由 Agent 选择当前用户私有、获准读写、跨会话能稳定找回的存储。已有记录沿用原位置；首次保存采用宿主可重复解析的定位方式。键值存储使用相同的层级作为键前缀。
+
+仅支持会话存储或持久化失败时，在本次会话保留结果，说明保存情况和下次需重新验证的范围。自检成功与保存成功分别判断。
+
+## 目录
+
+以下路径相对于用户私有存储根目录，按实际产生的数据创建。
+
+```text
+qyxuan-tiktok-ads-assistant/
+├── manifest.json
+├── installations/<agent-profile>/<installation-id>/release.json
+├── connections/<agent-profile>/<connection-key>/initialization.json
+├── advertisers/<advertiser-id>/
+│   ├── runs/<run-id>.json
+│   └── checks/<check-id>.json
+└── shops/<shop-id>/
+    ├── products/pid-tags.json
+    └── advertisers/<advertiser-id>/
+        ├── runs/<run-id>.json
+        └── checks/<check-id>.json
+```
+
+## 选择记录位置
+
+| 数据 | 归属与更新方式 |
+|---|---|
+| 初始化 | 首次持久化时写入 manifest.json，记录 Skill 名称和存储结构版本。按 Agent 配置及连接写入 initialization.json，更新本次验证范围并保留其他范围的记录。 |
+| Skill 版本 | 按 Agent 配置和安装位置区分安装实例。release.json 记录通过加载验收的 GitHub 仓库、验收时间和版本标识（正式版标签及附件摘要，或源码提交 SHA）。升级前保留原记录和程序备份。程序版本与数据结构版本独立。 |
+| 账户级任务 | 以广告账户为查询或操作对象时，使用根目录下的 advertisers 分支。即使已知关联店铺，账户级记录仍归账户。 |
+| 店铺和账户联合任务 | 同时以店铺和广告账户为范围时，使用 shops 下对应的 advertisers 分支。每份记录只存一处。 |
+| PID 标签 | 按店铺和 PID 维护 products/pid-tags.json，记录标签、来源和更新时间。 |
+
+账户、店铺、PID 等平台 ID 使用字符串。一个业务模块可以处理不同范围的任务，记录归属由本次实际范围决定。
+
+- 业务检查在 checks 下按 check-id 保存检查范围、检查类型、时间及发现。
+- 执行操作在 runs 下按 run-id 保存操作范围、执行结果及回查结果。中断续跑沿用原 run-id。由检查引发的操作引用相应的 check-id。
+- 跨账户或跨店铺的同一批任务，在各自范围下保存各自的结果，共用本批的 run-id 或 check-id。
