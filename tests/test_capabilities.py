@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "capabilities.py"
 LIST = {"capability": "advertiser_list"}
 READ = {"provider": "TikTok for Business", "access_type": "connector",
         "tool": "example.授权广告账户", "outcome": "success"}
-FULL = dict(LIST, **READ, skill_status="loaded", skill_version="0.1.1", complete=True, account_count=3)
+FULL = dict(LIST, **READ, skill_status="loaded", skill_version="0.1.2", complete=True, account_count=3)
 CAMPAIGN = dict(READ, capability="campaign_query", tool="example.campaigns",
                 scope={"advertiser_id": "100", "shop_id": "200", "variant": "PRODUCT"})
 
@@ -45,6 +45,82 @@ class CapabilitiesTest(unittest.TestCase):
             self.assertEqual(result["initialization_status"], "partial")
             self.assertEqual(result["mcp_status"], "not_executed")
             self.assertIsNone(result["account_count"])
+        self.assertFalse(self.root.exists())
+
+    def event(self, outcome, *, mode="connect", attempted=(), **fields):
+        data = dict(LIST, provider=READ["provider"], access_type="connector",
+                    skill_status="loaded", mode=mode, attempted=list(attempted), outcome=outcome)
+        return self.invoke("evaluate", dict(data, **fields))
+
+    def test_active_authorization_and_single_read_after_login(self):
+        flow = [
+            ("read_ready", [], "read_advertisers"),
+            ("auth_required", [], "start_authorization"),
+            ("auth_pending", ["authorize"], "wait_for_user"),
+            ("auth_granted", ["authorize"], "refresh_and_read"),
+            ("auth_granted", ["authorize", "verify"], "report"),
+        ]
+        for outcome, attempted, action in flow:
+            with self.subTest(outcome=outcome, attempted=attempted):
+                result = self.event(outcome, attempted=attempted, tool=READ["tool"])
+                self.assertEqual(result["next_action"], action)
+                self.assertEqual(result["initialization_status"], "partial")
+                self.assertIsNone(result["account_count"])
+                self.assertNotEqual(result["mcp_status"], "verified")
+        final = self.invoke("evaluate", dict(FULL, mode="connect", attempted=["authorize", "verify"]))
+        self.assertEqual((final["next_action"], final["initialization_status"]), ("report", "passed"))
+
+    def test_checks_never_configure_or_initiate_login(self):
+        for status in ("connection_disabled", "connection_missing", "auth_required", "auth_expired"):
+            self.assertEqual(self.event(status, mode="check")["next_action"], "report")
+        self.assertEqual(self.event("authorized_not_loaded", mode="check")["next_action"], "refresh_tools")
+        self.assertEqual(self.event("authorized_not_loaded")["next_action"], "activate_and_refresh")
+        self.assertEqual(self.event("authorized_not_loaded", attempted=["refresh"])["next_action"], "report")
+        missing = self.invoke("evaluate", dict(LIST, outcome="connection_missing"))
+        self.assertEqual(missing["next_action"], "report")
+
+    def test_add_only_when_confirmed_and_authorized(self):
+        for status, action in (("connection_disabled", "enable_connection"), ("connection_missing", "add_connection")):
+            self.assertEqual(self.event(status)["next_action"], "ask_configuration")
+            self.assertEqual(self.event(status, mode="configure")["next_action"], action)
+            retried = self.event(status, mode="configure", attempted=["configure"])
+            self.assertEqual(retried["next_action"], "report")
+        unseen = self.event("not_found_in_session", mode="configure")
+        self.assertEqual(unseen["next_action"], "refresh_tools")
+        self.assertEqual(self.event("auth_required", require_mcp=True)["next_action"], "verify_source")
+        self.assertEqual(self.event("auth_required", require_mcp=True, via_mcp=True)["next_action"],
+                         "start_authorization")
+
+    def test_no_repeat_after_refusal_or_error(self):
+        for status in ("manual_required", "auth_cancelled", "auth_failed", "auth_expired", "auth_required",
+                       "permission_denied", "transient_error", "incomplete", "invalid_response"):
+            self.assertEqual(self.event(status, attempted=["authorize"], tool=READ["tool"])["next_action"],
+                             "report")
+        self.assertEqual(self.event("auth_expired")["next_action"], "start_authorization")
+
+    def test_only_real_read_creates_route_and_no_auth_context_is_saved(self):
+        event = dict(LIST, provider=READ["provider"], access_type="connector",
+                     skill_status="loaded", mode="configure", attempted=["configure", "authorize"])
+        for status in ("auth_pending", "auth_granted"):
+            self.invoke("record", dict(event, outcome=status))
+            self.assertEqual(self.lookup(LIST), "unverified")
+        block = json.loads(self.file.read_text(encoding="utf-8"))["ads_access"]
+        for key in ("mode", "attempted", "next_action"):
+            self.assertNotIn(key, block["last_check"])
+            self.assertNotIn(key, block["last_probe"])
+        self.invoke("record", FULL)
+        self.assertEqual(self.lookup(LIST), "candidate")
+        self.invoke("record", dict(event, outcome="auth_expired"))
+        self.assertEqual(self.lookup(LIST), "unverified")
+
+    def test_connection_evidence_cannot_capture_secrets_or_invent_success(self):
+        event = dict(LIST, outcome="auth_pending", provider=READ["provider"], access_type="connector")
+        for bad in (dict(event, mode="unsafe"), dict(event, attempted=["arbitrary"]),
+                    dict(event, callback_url="forbidden"), dict(event, authorization_code="forbidden"),
+                    dict(event, account_count=0), dict(event, outcome="read_ready"),
+                    dict(event, access_type=None), dict(CAMPAIGN, mode="connect"),
+                    dict(event, tool="https://example.invalid/callback?code=forbidden")):
+            self.assertEqual(self.invoke("record", bad, code=1)["status"], "error")
         self.assertFalse(self.root.exists())
 
     def test_all_routes_and_explicit_mcp(self):

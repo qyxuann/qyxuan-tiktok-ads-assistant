@@ -14,10 +14,11 @@ CAPABILITIES = ("advertiser_list", "balance_query", "campaign_query", "campaign_
                 "report_query", "product_query", "creative_query")
 PROBES = ("identity_read", "advertiser_info", "store_visibility")
 ACCESS = ("connector", "plugin", "extension", "app", "skill", "mcp", "native_tool", "cli")
-OUTCOMES = ("success", "authorized_not_loaded", "not_found_in_session", "no_read_tool",
-            "tool_unavailable", "auth_expired", "permission_denied", "transient_error",
-            "incomplete", "invalid_response")
-NO_CALL = ("authorized_not_loaded", "not_found_in_session", "no_read_tool", "tool_unavailable")
+CONNECTION_EVENTS = ("connection_missing", "connection_disabled", "read_ready", "auth_required",
+                     "auth_pending", "auth_granted", "auth_cancelled", "auth_failed", "manual_required")
+NO_CALL = ("authorized_not_loaded", "not_found_in_session", "no_read_tool", "tool_unavailable") + CONNECTION_EVENTS
+OUTCOMES = NO_CALL + ("success", "auth_expired", "permission_denied", "transient_error",
+                      "incomplete", "invalid_response")
 FIELDS = {"capability", "scope", "outcome", "provider", "access_type", "tool", "via_mcp",
           "complete", "account_count", "skill_status", "skill_version", "require_mcp"}
 
@@ -57,13 +58,58 @@ def validate_route(data, *, require_source):
     return via_mcp
 
 
+def next_action(data, result):
+    """Advise the host for this request only. Never execute or persist user consent."""
+    mode = data.get("mode", "check")
+    attempted = data.get("attempted", [])
+    require(mode in ("check", "connect", "configure"), "未知连接模式")
+    require(isinstance(attempted, list) and all(
+        action in ("configure", "refresh", "authorize", "verify") for action in attempted
+    ), "只接受本次请求的已尝试步骤")
+    outcome = result["outcome"]
+    if outcome in ("auth_cancelled", "auth_failed", "manual_required"):
+        return "report"
+    if outcome == "auth_pending":
+        return "wait_for_user"
+    if outcome in ("not_found_in_session", "no_read_tool", "tool_unavailable"):
+        return "report" if "refresh" in attempted else "refresh_tools"
+    if outcome != "connection_missing" and result.get("require_mcp") and not result["via_mcp"]:
+        return "verify_source"
+    if outcome in ("connection_missing", "connection_disabled"):
+        if "configure" in attempted or mode == "check":
+            return "report"
+        if mode != "configure":
+            return "ask_configuration"
+        return "add_connection" if outcome == "connection_missing" else "enable_connection"
+    if outcome == "authorized_not_loaded":
+        if "refresh" in attempted:
+            return "report"
+        return "refresh_tools" if mode == "check" else "activate_and_refresh"
+    if outcome in ("auth_required", "auth_expired"):
+        if mode == "check" or "authorize" in attempted:
+            return "report"
+        return "start_authorization"
+    if outcome == "auth_granted":
+        return "report" if "verify" in attempted else "refresh_and_read"
+    if outcome == "read_ready":
+        return "report" if "verify" in attempted else "read_advertisers"
+    return "report"
+
+
 def evaluate(data):
-    require(set(data) <= FIELDS, "只接受约定的脱敏字段")
+    require(set(data) <= FIELDS | {"mode", "attempted"}, "只接受约定的脱敏字段")
     cap, scope = target(data)
     require(cap != "campaign_update", "自检不验证写入权限")
     outcome = data.get("outcome")
     require(outcome in OUTCOMES, "需提供实际验证结果")
-    via_mcp = validate_route(data, require_source=outcome not in NO_CALL)
+    if outcome in CONNECTION_EVENTS or "mode" in data or "attempted" in data:
+        require(cap == "advertiser_list", "连接流程仅适用于授权广告账户读取")
+    needs_tool = outcome == "read_ready" or (outcome not in NO_CALL and outcome != "auth_expired")
+    via_mcp = validate_route(data, require_source=needs_tool)
+    known_service = outcome in CONNECTION_EVENTS + ("auth_expired",) and outcome not in (
+        "connection_missing", "manual_required")
+    if known_service or (outcome == "authorized_not_loaded" and data.get("mode", "check") != "check"):
+        require(data.get("provider") and data.get("access_type"), "连接事件需要已确认的提供方和接入方式")
     for key in ("require_mcp", "complete"):
         require(key not in data or type(data[key]) is bool, "标记必须为布尔值")
     success = outcome == "success"
@@ -73,10 +119,12 @@ def evaluate(data):
         require(data.get("complete") and type(count) is int and count >= 0, "需提供完整列表的去重总数")
     else:
         require(count is None and not data.get("complete"), "只有完整读取授权账户才能记录总数")
-    result = dict(data, scope=scope, account_count=count, via_mcp=via_mcp,
+    result = {k: v for k, v in data.items() if k in FIELDS}
+    result.update(scope=scope, account_count=count, via_mcp=via_mcp,
                   checked_at=datetime.now(timezone.utc).isoformat())
     result["connection_status"] = "available" if success else outcome
-    result["mcp_status"] = ("not_executed" if outcome in NO_CALL else
+    no_read = outcome in NO_CALL or (outcome == "auth_expired" and not data.get("tool"))
+    result["mcp_status"] = ("not_executed" if no_read else
                             "unconfirmed" if not via_mcp else "verified" if success else "failed")
     if "skill_version" in data:
         version = data["skill_version"]
@@ -180,6 +228,9 @@ def main():
         data = json.load(sys.stdin.buffer)
         require(isinstance(data, dict), "需要单个 JSON 对象")
         result = lookup(args.state, data) if args.action == "lookup" else evaluate(data)
+        action = None
+        if args.action != "lookup" and result["capability"] == "advertiser_list":
+            action = next_action(data, result)
         if args.action == "record":
             try:
                 record(args.state, result)
@@ -187,6 +238,8 @@ def main():
             except (OSError, KeyError, ValueError) as exc:
                 result["storage"] = "failed"
                 result["storage_error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        if action:
+            result["next_action"] = action
         print(json.dumps(result, ensure_ascii=True))
         return 1 if result.get("storage") == "failed" else 0
     except (OSError, KeyError, ValueError) as exc:
