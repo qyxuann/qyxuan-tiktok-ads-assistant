@@ -10,9 +10,10 @@ import sys
 sys.dont_write_bytecode = True
 from update import NAME, VERSION, exclusive, read_json, write_json
 
-CAPABILITIES = ("advertiser_list", "balance_query", "campaign_query", "campaign_update",
+CAPABILITIES = ("advertiser_list", "advertiser_info", "store_list",
+                "balance_query", "campaign_query", "campaign_update",
                 "report_query", "product_query", "creative_query")
-PROBES = ("identity_read", "advertiser_info", "store_visibility")
+PROBES = ("identity_read", "store_visibility")
 ACCESS = ("connector", "plugin", "extension", "app", "skill", "mcp", "native_tool", "cli")
 CONNECTION_EVENTS = ("connection_missing", "connection_disabled", "read_ready", "auth_required",
                      "auth_pending", "auth_granted", "auth_cancelled", "auth_failed", "manual_required")
@@ -40,6 +41,11 @@ def target(data):
         require(not scope, "连接级验证不接受对象范围")
     else:
         require("advertiser_id" in scope, "需要广告账户 ID")
+        if cap == "advertiser_info":
+            require(set(scope) == {"advertiser_id"}, "账户资料按单个广告账户验证")
+        if cap == "store_list":
+            require(set(scope) == {"advertiser_id", "variant"} and
+                    scope["variant"] in ("GMV_MAX", "TIKTOK_SHOP"), "需要广告账户及店铺列表类型")
         if cap == "store_visibility":
             require("shop_id" in scope, "需要店铺 ID")
     return cap, scope

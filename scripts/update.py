@@ -95,11 +95,9 @@ def validate(root, *, legacy=False):
             path = (doc.parent / link.split("#", 1)[0]).resolve()
             if root.resolve() not in path.parents or not path.is_file():
                 raise ValueError(f"缺少或越界的本地引用: {link}")
-    scripts = [root / "scripts/update.py"]
-    capabilities = root / "scripts/capabilities.py"
-    if capabilities.exists():
-        scripts.append(capabilities)
-    for script in scripts:
+    if not (root / "scripts/update.py").is_file():
+        raise ValueError("缺少文件 scripts/update.py")
+    for script in sorted((root / "scripts").glob("*.py")):
         compile(script.read_bytes(), str(script), "exec")
     return data
 

@@ -7,11 +7,13 @@
 | 能力 | 含义 | 最小验证范围 |
 |---|---|---|
 | `advertiser_list` | 读取已授权广告账户 | 当前连接，完整列表，可为空 |
+| `advertiser_info` | 核对账户名称、状态、币种和时区 | 本次实际返回的指定广告账户 |
+| `store_list` | 列出账户可见的店铺，[核对账户与店铺关系](account-shops.md) | 指定广告账户，`variant` 为 `GMV_MAX` 或 `TIKTOK_SHOP`，分别验证 |
 | `balance_query` | 查询账户余额 | 指定广告账户 |
 | `campaign_query` | 查询广告系列 | 广告账户和请求对应的广告产品、店铺 |
 | `campaign_update` | 修改广告系列 | 仅标注未验证，自检禁止写广告 |
 | `report_query` | 读取广告报表 | 广告账户和实际报表范围 |
-| `product_query` | 读取广告商品 | 广告账户及适用店铺 |
+| `product_query` | 读取广告商品，按需补全[商品中文名与标签](pid-tags.md) | 广告账户及适用店铺 |
 | `creative_query` | 读取广告素材 | 广告账户和实际素材范围 |
 
 ## 查找入口

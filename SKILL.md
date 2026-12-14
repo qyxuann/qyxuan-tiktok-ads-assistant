@@ -1,6 +1,6 @@
 ---
 name: qyxuan-tiktok-ads-assistant
-description: 用于 TikTok 广告助手的安装、初始化和自检，发现 TikTok for Business（TT4B）广告连接器、插件、内置工具或 MCP，主动连接、发起 OAuth 授权、复验授权广告账户读取，排查已授权但无法调用等问题，按 GitHub main 的 manifest.json 检查更新、升级和回滚。
+description: 查询 TikTok 广告账户与店铺的对应关系，自动总结并复用当前用户的命名习惯，按名称或 ID 双向查找，核实店铺可见性、GMV Max 指定账户和可用状态。按店铺和商品 PID 保存、补全、查询中文名和标签，支持按中文名反查 PID、从 Excel、CSV 或文本批量打标。也用于 TikTok 广告助手的安装、自检、更新与回滚，发现 TikTok for Business（TT4B）连接器、插件、内置工具或 MCP，主动连接、发起 OAuth 和复验授权账户读取。
 ---
 
 # qyxuan-tiktok-ads-assistant
@@ -9,6 +9,9 @@ description: 用于 TikTok 广告助手的安装、初始化和自检，发现 T
 
 | 用户意图 | 读取的说明 |
 |---|---|
+| “广告账户对应哪些店铺”“这些账户和店铺怎么命名的”“按简称查店铺映射”“这家店的 GMV Max 主账户是哪个”“更新或查看本地映射” | [广告账户与店铺映射](references/account-shops.md) |
+| “按文件给商品打标签”“导入中文名对照表”“给同名的商品批量打标” | [文件导入与批量打标](references/pid-import.md) |
+| “给这些 PID 保存中文名或标签”“按标签查商品”“报表里带上商品中文名” | [商品中文名与标签](references/pid-tags.md) |
 | “装好了吗”“检查广告连接”“TT4B MCP 能用吗”“初始化”“上次检查结果” | [安装与连接自检](references/initialization.md) |
 | 查找或复用广告工具、连接器已授权但找不到工具、确认某项能力 | [广告能力发现](references/capability-discovery.md) |
 | 主动连接广告服务、发起 OAuth、恢复登录、授权后继续、添加或启用 TT4B MCP | [主动连接与授权](references/connection.md) |
@@ -17,6 +20,16 @@ description: 用于 TikTok 广告助手的安装、初始化和自检，发现 T
 | 编写新的广告操作说明 | [业务模块模板](references/module-template.md) |
 
 只查 Skill 时核验加载情况。只查 MCP 时核实 MCP 来源和实际只读调用。完整初始化分别检查本助手和授权广告账户读取。仅询问方法、审阅或模拟时说明流程，不更改配置或记录。
+
+## 业务前置动作
+
+实际查询中，Agent 从已核实的账户名、店铺名和对话里的自然称呼自行[总结和复用命名习惯](references/account-shops.md#自主总结命名习惯)。有依据时随本地映射保存，无需用户定义或确认规则。不预设命名格式。总结仅辅助检索，按平台 ID 核实对应关系。
+
+定位 GMV Max 主账户时，先查当前使用者在运行该 Skill 的 Agent 中保存的[本地映射](references/account-shops.md)。每家店同一时刻最多一个主账户，一个账户可服务多店。日常只读定位命中后直接复用。缺失、明确查最新、发生异常或准备修改广告时，实时核对相关店铺。只查本地时不联网。
+
+实际查询核实主账户后，默认由当前 Agent 按[存储约定](references/storage.md)自动保存到使用者的本地私有目录。用户要求不保存时跳过。开发、测试、安装和初始化均不预建真实店铺映射。
+
+涉及商品时，先定位店铺，再用店铺 ID 和 PID 批量复用[商品中文名与标签](references/pid-tags.md)。已有可信商品信息时按需补缺，不覆盖人工纠正。只涉及账户或店铺时跳过此步。文件导入由 Agent 自主选择可靠的读表方式，无需预检或安装特定软件包。先核对范围和预览，用户确认后再保存。
 
 ## 版本检查
 

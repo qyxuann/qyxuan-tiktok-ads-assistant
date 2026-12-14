@@ -18,4 +18,34 @@
 
 维护者在功能验证后更新 main 上 [manifest.json](manifest.json) 的 `version`、`updated_at` 和 `changelog`。同版本的提交不触发升级提醒。新安装会取得当时的 main 快照。
 
-[安装与升级](INSTALL.md) · [主动连接与授权](references/connection.md) · [自检标准](references/initialization.md) · [广告能力发现](references/capability-discovery.md) · [数据存储](references/storage.md)
+## 广告账户与店铺映射
+
+> 只读核对我授权的广告账户分别对应哪些店铺。列出名称、ID、市场和 GMV Max 可用状态。如果名称有规律，顺便告诉我可以怎么简称。
+
+> 按店铺 ID 反查哪些广告账户能看到这家店，哪个是 GMV Max 指定账户。
+
+> 查本地已保存的 GMV Max 主账户映射，列出上次核验时间。
+
+助手会在日常查询中，根据已核实的账户名、店铺名和你平时的叫法，自行总结命名习惯并保存在当前连接的本地映射里。你不用事先定义规则。没有可靠规律时沿用原名，名称或对应关系变化后重新归纳。
+
+助手会在私有目录保存已核实的 GMV Max 主账户关系。日常定位优先读取本地，每家店最多一个主账户，一个账户可以对应多家店。说“刷新这家店的 GMV Max 映射”可单独复核。要保留包含仅可见关系的完整快照，请明确说“保存这些账户的完整店铺清单”。说“本次不要保存”则不更新映射。
+
+## 商品中文名与标签
+
+> 按照这份表，给这家店的 PID 保存中文名和标签。原来有、表里没提到的标签保留。
+
+> 用这批商品的标题补齐中文名和标签，保留我之前改过的名称。
+
+> 查本店标了“露营”的商品，列出 PID 和中文名。
+
+助手按店铺和 PID 保存资料，以后遇到这些商品会优先复用。名称和标签只在当前使用者的本地环境生效，TikTok 上的商品标题保持不变。
+
+## 从文件批量打标签
+
+> 给这家店清单里的所有 PID 加上“清仓品”，先给我看哪些商品会变。
+
+> 按表中的中文名给指定店铺打标签，遇到同名多款先列出对应的 PID。
+
+可以上传 XLSX、CSV、TSV 或纯文本清单，无需固定模板。助手先识别列、店铺范围和目标商品，列出重复、冲突及未匹配的行，确认后保存到本地。Excel 中的长 PID 请从源头保留为文本。Agent 会自行选择当前环境可用的读表方式。某种方式读不了时，会先尝试其他可靠方式。
+
+[文件导入](references/pid-import.md) · [商品中文名与标签](references/pid-tags.md) · [账户与店铺映射](references/account-shops.md) · [安装与升级](INSTALL.md) · [主动连接与授权](references/connection.md) · [自检标准](references/initialization.md) · [广告能力发现](references/capability-discovery.md) · [数据存储](references/storage.md)

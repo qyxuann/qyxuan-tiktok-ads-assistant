@@ -46,7 +46,8 @@
 - `mode` 按[主动连接流程](connection.md)选择 `check`（默认）、`connect` 或 `configure`。拟执行的具体添加或启用动作已获许可时才使用 `configure`。不得根据历史记录推定本次许可。
 - `attempted` 是本次同一目标已执行的步骤数组。添加或启用后加入 `configure`，已尝试恢复会话或刷新清单加入 `refresh`，已调起授权加入 `authorize`，授权后已重查账户加入 `verify`。每次传入本次流程已执行的全部步骤，避免重复。首次读取触发宿主登录卡片也算已调起授权。
 - 脚本只建议下一步。Agent 按本次实际授权和宿主能力执行，取得新证据后再判断。已有完整结果直接报告，不重复调用。记录工具或 Python 不可用时按下表和主动连接流程执行。
-- `capability` 从[能力表](capability-discovery.md)选择。另有单项检查 `identity_read`、`advertiser_info`、`store_visibility`，只记检查结果。禁止用 `campaign_update` 做验证。
+- `capability` 从[能力表](capability-discovery.md)选择。另有单项检查 `identity_read` 和 `store_visibility`，只记检查结果。禁止用 `campaign_update` 做验证。
+- `advertiser_info` 仅传 `scope.advertiser_id`。完整店铺列表按 `store_list` 和 `{"advertiser_id":"123","variant":"GMV_MAX"}` 或 `TIKTOK_SHOP` 记录入口。单店可见性检查用 `store_visibility`，不据此认定能列出全部店铺。具体账户与店铺关系由[映射模块](account-shops.md)单独处理。
 - `advertiser_list` 和 `identity_read` 按连接保存，其他读取至少传 `scope.advertiser_id`。店铺查询加 `shop_id`，广告产品或查询类型不同用 `variant` 区分。ID 使用十进制字符串，范围完全相同才可匹配。不要把多个对象合并成更宽的范围。
 - 实际调用提供 `provider`（TikTok for Business、TikTok Ads 或 TT4B）、`access_type` 和 `tool`。工具用不含参数的标识，可含文字、数字、下划线、点、冒号和连字符。通用工具可用 `工具名:动作名`。没有安全稳定标识时仅保留会话结论。
 - `via_mcp` 仅在确认实际 MCP 来源时为 true，接入方式为 `mcp` 时默认 true。完整自检且用户明确要求 MCP 时加 `require_mcp:true`。来源未确认时仍可单独报告已验证的广告能力。
