@@ -1,24 +1,35 @@
-"""Install and update the TikTok Ads Assistant from a pinned Git snapshot."""
+"""Install and update from GitHub over HTTPS. Git is an optional transport."""
 import argparse
 import contextlib
 from datetime import date, datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import uuid
+from http.client import HTTPException
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import BadZipFile, ZipFile
+import zlib
 
 NAME = "qyxuan-tiktok-ads-assistant"
 REPOSITORY = "qyxuann/" + NAME
 BRANCH = "main"
 SOURCE = f"https://github.com/{REPOSITORY}.git"
+ARCHIVE = f"https://codeload.github.com/{REPOSITORY}/zip/refs/heads/{BRANCH}"
+MAX_ZIP_BYTES = 8 * 1024 * 1024
+MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 MANIFEST = "manifest.json"
 ENTRY = "SKILL.md"
+PACKAGE_FILES = (ENTRY, "INSTALL.md", MANIFEST)
+PACKAGE_DIRS = ("references", "scripts")
 REQUIRED = (ENTRY, "INSTALL.md", "references/initialization.md",
             "references/storage.md", "references/module-template.md")
 VERSION = re.compile(
@@ -128,6 +139,71 @@ def exclusive(state):
         yield
 
 
+def package_path(name):
+    """Use the same portable relative path rules for Git and ZIP files."""
+    parts = name.split("/")
+    for part in parts:
+        if (not re.fullmatch(r"[a-zA-Z0-9._-]+", part) or part.endswith(".")
+                or re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])", part.split(".")[0])):
+            raise ValueError("安装包路径无效")
+    return name in PACKAGE_FILES or (len(parts) > 1 and parts[0] in PACKAGE_DIRS)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("GitHub 下载地址发生重定向，请核对仓库来源")
+
+
+def download_zip():
+    """Use GitHub's public archive endpoint without invoking a shell or Git."""
+    request = Request(ARCHIVE, headers={"User-Agent": NAME, "Cache-Control": "no-cache"})
+    try:
+        with build_opener(NoRedirect).open(request, timeout=15) as response:
+            if response.status != 200:
+                raise ValueError("GitHub 未返回完整安装包")
+            content = response.read(MAX_ZIP_BYTES + 1)
+    except (OSError, HTTPException) as exc:
+        raise RuntimeError("无法通过 HTTPS 下载 GitHub main，请检查网络或使用宿主的 GitHub 工具") from exc
+    if len(content) > MAX_ZIP_BYTES:
+        raise ValueError("GitHub 压缩包超出大小限制")
+    return content
+
+
+def fetch_zip(destination):
+    """Read the commit and its files from a single GitHub main snapshot."""
+    prefix = f"{NAME}-{BRANCH}/"
+    seen, total = set(), 0
+    try:
+        with ZipFile(io.BytesIO(download_zip())) as archive:
+            if not re.fullmatch(rb"[0-9a-f]{40}", archive.comment):
+                raise ValueError("GitHub ZIP 缺少有效的完整提交号")
+            sha = archive.comment.decode("ascii")
+            for member in archive.infolist():
+                if member.orig_filename != member.filename or not member.filename.startswith(prefix):
+                    raise ValueError("GitHub ZIP 目录与仓库或分支不符")
+                name = member.filename[len(prefix):]
+                kind = stat.S_IFMT(member.external_attr >> 16)
+                if kind not in (0, stat.S_IFDIR if member.is_dir() else stat.S_IFREG):
+                    raise ValueError("安装包包含链接或特殊文件")
+                if member.is_dir():
+                    continue
+                if not package_path(name):
+                    continue
+                if name.casefold() in seen:
+                    raise ValueError("安装包文件名重复")
+                seen.add(name.casefold())
+                total += member.file_size
+                if total > MAX_PACKAGE_BYTES:
+                    raise ValueError("解压后的安装文件超出大小限制")
+                path = destination / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("xb") as output:
+                    output.write(archive.read(member))
+    except (BadZipFile, EOFError, zlib.error) as exc:
+        raise ValueError("GitHub ZIP 损坏或下载不完整") from exc
+    return sha, read_manifest(destination)
+
+
 def fetch_snapshot(directory):
     # Fetch one commit without checking out working files or following submodules.
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
@@ -148,7 +224,7 @@ def fetch_snapshot(directory):
 
 def export_snapshot(repo, sha, destination):
     entries = subprocess.check_output(
-        ["git", "ls-tree", "-rz", sha, "--", ENTRY, "INSTALL.md", MANIFEST, "references", "scripts"],
+        ["git", "ls-tree", "-rz", sha, "--", *PACKAGE_FILES, *PACKAGE_DIRS],
         cwd=repo,
     )
     for record in entries.rstrip(b"\0").split(b"\0"):
@@ -157,9 +233,8 @@ def export_snapshot(repo, sha, destination):
         mode, kind, oid = metadata.decode().split()
         if kind != "blob" or mode not in ("100644", "100755"):
             raise ValueError(f"拒绝链接或子模块: {name}")
-        if any(part in ("", ".", "..") or not re.fullmatch(r"[a-zA-Z0-9._-]+", part)
-               for part in name.split("/")):
-            raise ValueError("安装包路径无效")
+        if not package_path(name):
+            raise ValueError("安装包包含范围外的文件")
         path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as output:
@@ -286,7 +361,13 @@ def run_locked(args, target, state):
         return {"status": "already_checked", "date": today}
     with tempfile.TemporaryDirectory() as work:
         repo = Path(work) / "repo"
-        sha, remote = fetch_snapshot(repo)
+        package = Path(work) / "package"
+        if args.transport == "git":
+            if not shutil.which("git"):
+                raise ValueError("未找到 Git，请省略 --transport git，使用默认 HTTPS 下载")
+            sha, remote = fetch_snapshot(repo)
+        else:
+            sha, remote = fetch_zip(package)
         latest = remote["version"]
         result = dict(local_version=local_version, remote_version=latest, commit_sha=sha,
                       changelog=remote["changelog"])
@@ -314,12 +395,12 @@ def run_locked(args, target, state):
             if args.daily and available and cache.get("skipped_version") == latest:
                 result["status"] = "skipped"
             return result
-        if result["status"] in ("current", "local_newer", "migration_required"):
-            return result
         if args.sha and sha != args.sha:
             return dict(result, status="source_changed")
-        package = Path(work) / "package"
-        export_snapshot(repo, sha, package)
+        if result["status"] in ("current", "local_newer", "migration_required"):
+            return result
+        if args.transport == "git":
+            export_snapshot(repo, sha, package)
         if validate(package) != remote:
             raise ValueError("安装包与所选清单不一致")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -332,6 +413,8 @@ def main():
     parser.add_argument("action", choices=["install", "check", "skip", "upgrade", "rollback"])
     parser.add_argument("--target", type=Path, required=True, help="Skill installation directory")
     parser.add_argument("--state", type=Path, required=True, help="Private state for this installation")
+    parser.add_argument("--transport", choices=("https", "git"), default="https",
+                        help="Download via HTTPS ZIP (default), or opt in to a working Git client")
     parser.add_argument("--daily", action="store_true", help="Check once per local day")
     parser.add_argument("--version", help="Version to skip")
     parser.add_argument("--sha", help="Expected main commit from the update prompt")

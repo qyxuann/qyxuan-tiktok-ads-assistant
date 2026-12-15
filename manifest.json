@@ -1,18 +1,13 @@
 {
   "name": "qyxuan-tiktok-ads-assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "qyxuan",
   "repository": "qyxuann/qyxuan-tiktok-ads-assistant",
   "branch": "main",
   "data_schema_version": 1,
-  "updated_at": "2026-12-14",
+  "updated_at": "2026-12-15",
   "changelog": [
-    "GMV Max 店铺设置后可选导入商品资料，支持单店、指定多店或不限店铺按标签查中文名、按中文名查 PID",
-    "GMV Max 可单独刷新店铺与主账户关系，刷新后可采用推荐店铺别名、自定义或跳过",
-    "由 Agent 自主选择读表方式，支持按 PID 或中文名批量打标，预览确认后按店铺保存",
-    "按店铺和 PID 保存、补全和反查本地商品中文名与标签，保留人工纠正",
-    "按名称或 ID 双向查询店铺和广告账户，由 Agent 自主总结命名习惯并在当前连接本地复用",
-    "区分店铺可见、GMV Max 指定账户和当前可用状态，单列重复编号、冲突与查询缺口",
-    "按店铺 ID 在本地复用唯一 GMV Max 主账户，支持单店换绑更新、异常复核及独立的可见店铺快照"
+    "安装、检查更新和升级默认通过 HTTPS 下载 GitHub ZIP，无需安装 Git，回滚继续使用本地备份",
+    "没有 Git 的旧版用户可以通过新版安装说明直接升级，保留原有版本记录和业务资料"
   ]
 }

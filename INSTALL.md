@@ -1,20 +1,28 @@
 # TikTok 广告助手安装与更新
 
-默认来源是 [qyxuann/qyxuan-tiktok-ads-assistant 的 main 分支](https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/tree/main)。本地和远端都以 Skill 根目录的 [manifest.json](manifest.json) 为准。只看 `version` 判断新旧，使用完整提交 SHA 锁定具体文件。
+默认来源是 [qyxuann/qyxuan-tiktok-ads-assistant 的 main 分支](https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/tree/main)。安装、检查更新、升级和回滚均可在没有 Git 的电脑上完成。默认走 HTTPS，无需安装 Git、配置镜像或等待 Release。比较程序根目录 [manifest.json](manifest.json) 的 `version` 判断新旧，按完整提交 SHA 锁定文件。
 
 ## 选择操作
 
 用户只问方法、查看草稿或检查更新时，保留现有安装。用户明确要求安装、升级或回滚时，优先在本次授权范围内自动完成。分别核对 Skill 加载和广告账户读取。用户要求连接时执行[主动连接与授权](references/connection.md)，在宿主支持时主动发起 OAuth，登录和同意由用户完成。
 
-- **首次安装**：从可信仓库解析 main 的完整 SHA，获取该提交的安装说明和脚本。只安装根目录的 `SKILL.md`、`INSTALL.md`、`manifest.json`、`references/` 和 `scripts/`。同名目录已有内容时先核实来源，按升级流程处理。
+- **首次安装**时按下方方式取得同一提交的说明和脚本。只安装根目录的 `SKILL.md`、`INSTALL.md`、`manifest.json`、`references/` 和 `scripts/`。同名目录已有内容时先核实来源，按升级流程处理。
 - **日常检查**：在用户当地自然日首次实际使用本 Skill 时执行一次 `check --daily`。检查失败时照常执行原任务。用户主动说“检查更新”时直接运行 `check`，忽略日缓存和跳过标记。仅讨论说明、审阅或模拟时无需联网检查版本。
 - **有新版本**：显示本地版本、远端版本、变更级别和远端 `changelog`。提供“立即升级、稍后提醒、跳过此版本”。稍后提醒沿用当天缓存，下一自然日再查。跳过仅对该版本的日常提醒生效。用户直接要求升级时，检查后可继续执行。
 - **升级**：按刚确认的 SHA 安装。如果 main 在此期间移动，重新比较并核对用户确认的版本和更新说明。相同版本即使提交变化也跳过，远端较低时保留本地。遇到迁移需求，先说明数据兼容性，等待对应迁移方案。
 - **回滚**：用户要求回滚时使用本地已校验的上一版备份，无需联网。回滚只恢复程序文件和对应的安装版本。
 
+## 首次下载或从旧版升级
+
+1. 用宿主工具或 HTTPS 获取官方 [main ZIP](https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/archive/refs/heads/main.zip)。只在临时目录处理。GitHub 生成的 ZIP 注释包含本次快照的完整 40 位提交号，可用 Python 标准库 `zipfile.ZipFile(...).comment` 读取。也可通过 [GitHub 分支信息](https://api.github.com/repos/qyxuann/qyxuan-tiktok-ads-assistant/git/ref/heads/main) 取得 `object.sha` 后读取该提交的文件。只信任官方仓库，拒绝来源不明的附件、越界路径和链接。
+2. 从同一提交读取 `INSTALL.md`、`manifest.json` 和 `scripts/update.py`。核对仓库、分支、版本和 SHA。安装或升级时传入该 SHA。若无法核实提交，停止部署并说明原因。
+3. **从 v0.2.0 或更早版本升级且没有 Git 时**，直接用临时目录里的新版脚本执行 `check` 和 `upgrade`，沿用原 TARGET 和 STATE。保留原安装，避免手工替换脚本导致指纹不符。后续用已安装的新脚本即可。
+
 ## 支持本地脚本的 Agent
 
-使用 Python 3.9+ 标准库和 Git。私有仓库沿用已配置的 GitHub 读取权限。将以下示例中的路径和参数替换成实际值，在安装目录之外执行。Windows 可用 `py -3` 启动。首次安装从临时检出的可信提交运行脚本，后续使用已安装版本的脚本。
+脚本使用 Python 3.9+ 标准库，Windows 可用 `py -3`。在安装目录之外执行。没有 Python 时直接使用下方宿主方式，不要求用户安装开发工具。
+
+默认通过 HTTPS 读取 GitHub 的 main ZIP，从同一份快照取得 SHA、清单和文件。一次检查只请求一个快照。回滚直接读取本地备份。下载失败时优先用已授权的宿主工具。确认环境已有可用 Git 且确实需要时，可在安装、检查或升级命令后追加 `--transport git`。不要关闭 TLS 校验、改写全局配置或反复重试已失败的路径。
 
 - `TARGET` 是宿主识别的完整 Skill 目录，末级目录名为 `qyxuan-tiktok-ads-assistant`。开发仓库和安装目录分开。
 - `STATE` 是该安装实例独享的[私有记录目录](references/storage.md)，每次沿用同一路径。
@@ -43,7 +51,7 @@ python3 scripts/update.py rollback --target TARGET --state STATE --approved
 
 ## 仅支持宿主工具的 Agent
 
-使用当前 Agent 已授权的 GitHub 工具解析 main 的 SHA，通过该 SHA 读取清单和文件。按语义版本规则逐段比较主、次、修订号，预发布低于同号正式版，构建元数据不影响排序。按上方流程复用缓存、提醒和征得同意。升级前核对本地来源和数据结构版本，备份程序及原版本记录。使用宿主原生导入能力部署同一提交的完整文件集。缺少写权限时给出用户需手动完成的步骤。只有会话存储时，在本会话中复用检查结果，说明跨会话限制。
+使用当前 Agent 已授权的 GitHub 工具或 HTTPS 获取 main 的 SHA，再按该 SHA 读取清单和文件。可将上方分支信息中的完整 SHA 代入 `https://github.com/qyxuann/qyxuan-tiktok-ads-assistant/archive/SHA.zip`。按语义版本规则逐段比较主、次、修订号，预发布低于同号正式版，构建元数据不影响排序。按上方流程复用缓存、提醒和征得同意。升级前核对本地来源和数据结构版本，备份程序及原版本记录。用宿主原生导入能力部署上方指定的文件集。核对入口、引用和文件内容，记录版本及提交号。缺少写权限时给出用户需手动完成的步骤。只有会话存储时，在本会话中复用检查结果，说明跨会话限制。
 
 ## 验证 Skill 加载与广告服务
 
